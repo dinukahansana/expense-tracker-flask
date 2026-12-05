@@ -1,7 +1,7 @@
 import csv
 from contextlib import closing, redirect_stdout
 from datetime import date
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -251,8 +251,6 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(list(csv.reader(StringIO(exported.decode())))[1][1], "'=SUM(1,2)")
         self.client.post("/logout", data={"csrf_token": csrf})
         csrf = self.login("bob")
-        # Werkzeug expects bytes for uploaded files.
-        from io import BytesIO
         imported = self.client.post("/import.csv", data={"csrf_token": csrf,
             "file": (BytesIO(exported), "expenses.csv")}, content_type="multipart/form-data")
         self.assertEqual(imported.status_code, 302)
@@ -266,6 +264,77 @@ class FeatureTests(unittest.TestCase):
             "file": (BytesIO(bad), "expenses.csv")}, content_type="multipart/form-data").status_code, 400)
         with closing(connect(self.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM expenses WHERE user_id=2").fetchone()[0], 1)
+
+    def test_bank_statement_preview_selection_and_import(self):
+        path = "/import/bank"
+        self.assertEqual(self.client.get(path).status_code, 302)
+        csrf = self.login()
+        self.assertIn('href="/import/bank"', self.client.get("/import.csv").get_data(as_text=True))
+        self.assertIn("Amount or debit column", self.client.get(path).get_data(as_text=True))
+        self.client.post("/add", data={"csrf_token": csrf, "name": "Coffee Shop", "category": "Food",
+                                      "amount": "375.00", "expense_date": "2026-11-01"})
+        raw = (b'Posting date,Narrative,Balance,Transaction\n01/11/2026,COFFEE  SHOP,5000,-375\n'
+               b'02/11/2026,Grocery,3750,"(1,250.00)"\n02/11/2026,Grocery,2500,-1250\n'
+               b'03/11/2026,Salary,6500,4000\n')
+        mapping = {"date_column": "0", "description_column": "1", "amount_column": "3",
+                   "date_format": "%d/%m/%Y", "expense_sign": "negative", "category": "Food"}
+
+        def post(action, statement=raw, **fields):
+            data = dict(mapping, csrf_token=csrf, action=action, separator="comma",
+                        file=(BytesIO(statement), "bank.csv"))
+            return self.client.post(path, data=dict(data, **fields))
+
+        self.assertEqual(post("inspect").json["headers"], ["Posting date", "Narrative", "Balance", "Transaction"])
+        preview = post("preview")
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.headers["Cache-Control"], "no-store")
+        self.assertEqual(preview.json["skipped"], 1)
+        self.assertEqual([(row["row"], row["amount"], row["duplicate"]) for row in preview.json["expenses"]],
+                         [(2, "375.00", True), (3, "1,250.00", False), (4, "1,250.00", True)])
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM expenses").fetchone()[0], 1)
+        token = preview.json["preview"]
+        self.assertEqual(post("commit", preview=token, selected_rows="3", category="Travel").status_code, 400)
+        self.assertEqual(post("commit", preview=token, selected_rows="5").status_code, 400)
+        self.assertEqual(post("commit", preview=token, selected_rows="3", csrf_token="").status_code, 400)
+        self.client.post("/logout", data={"csrf_token": csrf})
+        csrf = self.login("bob")
+        self.assertFalse(post("preview").json["expenses"][0]["duplicate"])
+        self.assertEqual(post("commit", preview=token, selected_rows="3").status_code, 400)
+        self.client.post("/logout", data={"csrf_token": csrf})
+        csrf = self.login()
+        token = post("preview").json["preview"]
+        self.assertEqual(post("commit", preview=token, selected_rows="3").json, {"redirect": "/"})
+        self.assertEqual(post("commit", preview=token, selected_rows="3").status_code, 400)
+        with closing(connect(self.path)) as db:
+            stored = db.execute("SELECT user_id,name,amount_cents,expense_date,category FROM expenses ORDER BY id").fetchall()
+            self.assertEqual(list(map(tuple, stored)), [(1, "Coffee Shop", 37500, "2026-11-01", "Food"),
+                                                        (1, "Grocery", 125000, "2026-11-02", "Food")])
+
+    def test_bank_debit_column_and_duplicate_added_after_preview(self):
+        csrf = self.login()
+        statement = (b'Date;Description;Debit;Credit\n2026-11-01;Bus fare;42.15;\n'
+                     b'2026-11-02;Refund;;10.00\n')
+
+        def post(action, raw=statement, **fields):
+            data = {"csrf_token": csrf, "action": action, "file": (BytesIO(raw), "bank.csv"),
+                    "separator": "semicolon", "date_column": "0", "description_column": "1", "amount_column": "2",
+                    "date_format": "%Y-%m-%d", "expense_sign": "positive", "category": "Travel"}
+            return self.client.post("/import/bank", data=dict(data, **fields))
+
+        invalid = post("preview", statement.replace(b"42.15", b"42.155"))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn("Row 2", invalid.json["error"])
+        preview = post("preview").json
+        self.assertEqual(preview["skipped"], 1)
+        self.client.post("/add", data={"csrf_token": csrf, "name": "Bus fare", "category": "Travel",
+                                      "amount": "42.15", "expense_date": "2026-11-01"})
+        outdated = post("commit", preview=preview["preview"], selected_rows="2")
+        self.assertEqual(outdated.status_code, 400)
+        self.assertIn("New possible duplicates", outdated.json["error"])
+        preview = post("preview").json
+        self.assertTrue(preview["expenses"][0]["duplicate"])
+        self.assertEqual(post("commit", preview=preview["preview"], selected_rows="2").status_code, 200)
 
     def test_verified_backup_restore_and_v2_upgrade(self):
         v2 = APP_DIR / f".test-v2-{uuid4().hex}.sqlite3"

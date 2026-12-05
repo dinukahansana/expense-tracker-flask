@@ -3,13 +3,11 @@
 import csv
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
 from functools import wraps
 import hashlib
 import io
 import os
 from pathlib import Path
-import re
 import secrets
 import sqlite3
 import time
@@ -18,15 +16,17 @@ from urllib.parse import urlsplit
 from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    Response, jsonify, session, url_for)
 from email_validator import EmailNotValidError, validate_email
+from itsdangerous import BadData, URLSafeTimedSerializer
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from bank_csv import DATE_FORMATS, DELIMITERS, MAX_BYTES, map_expenses, possible_duplicates, read_statement
 from db import DEFAULT_CATEGORIES, SCHEMA_VERSION, connect
 from email_delivery import EmailDeliveryError, send_email
+from expense_amounts import parse_amount
 from recurring import generate_due
 
 
 APP_DIR = Path(__file__).resolve().parent
-AMOUNT_PATTERN = re.compile(r"\d+(?:\.\d{1,2})?\Z")
 SORTS = {
     "date_desc": "expense_date DESC, id DESC",
     "date_asc": "expense_date ASC, id ASC",
@@ -68,16 +68,6 @@ def budget_tone_for(spent, target):
 
 def static_version(filename):
     return (APP_DIR / "static" / filename).stat().st_mtime_ns
-
-
-def parse_amount(raw):
-    raw = (raw or "").strip()
-    if len(raw) > 20 or not AMOUNT_PATTERN.fullmatch(raw):
-        raise ValueError("Enter a positive amount with at most two decimal places.")
-    cents = int(Decimal(raw) * 100)
-    if cents <= 0 or cents > 9_000_000_000_000_000:
-        raise ValueError("Enter a positive amount within the supported range.")
-    return cents
 
 
 def valid_date(raw):
@@ -331,7 +321,7 @@ def create_app(test_config=None):
         g.app_db_path = db_path
         if request.endpoint == "register" and not app.config["REGISTRATION_ENABLED"]:
             abort(404)
-        protected = {"index", "add", "edit", "delete", "add_category", "manage_categories", "rename_category", "merge_category", "delete_category", "budget", "reset_budget", "category_budget", "reset_category_budget", "export_csv", "import_csv", "logout", "settings", "settings_email", "recurring", "edit_recurring", "toggle_recurring", "delete_recurring", "generate_recurring"}
+        protected = {"index", "add", "edit", "delete", "add_category", "manage_categories", "rename_category", "merge_category", "delete_category", "budget", "reset_budget", "category_budget", "reset_category_budget", "export_csv", "import_csv", "import_bank_csv", "logout", "settings", "settings_email", "recurring", "edit_recurring", "toggle_recurring", "delete_recurring", "generate_recurring"}
         if request.endpoint in protected and "user_id" not in session:
             return redirect(url_for("login"))
         if request.method in ("POST", "PUT", "PATCH", "DELETE"):
@@ -359,6 +349,7 @@ def create_app(test_config=None):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         if request.endpoint in {"password_reset", "verify_email"}:
             response.headers["Referrer-Policy"] = "no-referrer"
+        if request.endpoint in {"password_reset", "verify_email", "import_bank_csv"}:
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -870,6 +861,95 @@ def create_app(test_config=None):
                             db.rollback()
                             error = str(exc)
         return render_template("import.html", error=error), 400 if error else 200
+
+    @app.route("/import/bank", methods=["GET", "POST"])
+    @login_required
+    def import_bank_csv():
+        user_id = session["user_id"]
+        if request.method == "GET":
+            return render_template("import_bank.html", categories=categories_for(user_id),
+                                   date_formats=DATE_FORMATS, separators=DELIMITERS)
+
+        form = request.form
+        action = form.get("action")
+        upload = request.files.get("file")
+        if action not in {"inspect", "preview", "commit"} or not upload or not upload.filename:
+            return jsonify(error="Choose a bank CSV to import."), 400
+
+        db = get_db()
+        try:
+            raw = upload.stream.read(MAX_BYTES + 1)
+            separator = form.get("separator", "")
+            headers, rows = read_statement(raw, separator)
+            digest = hashlib.sha256(raw).hexdigest()
+            already_imported = "This exact CSV file was already imported to your account."
+            if db.execute("SELECT 1 FROM import_batches WHERE user_id=? AND sha256=?",
+                          (user_id, digest)).fetchone():
+                raise ValueError(already_imported)
+            if action == "inspect":
+                return jsonify(headers=headers)
+
+            columns = []
+            for field in ("date_column", "description_column", "amount_column"):
+                value = form.get(field, "")
+                if not value.isascii() or not value.isdecimal() or len(value) > 2:
+                    raise ValueError("Choose a column for date, description, and amount.")
+                columns.append(int(value))
+            date_format = form.get("date_format", "")
+            expense_sign = form.get("expense_sign", "")
+            expenses = map_expenses(headers, rows, columns, date_format, expense_sign)
+            category = form.get("category", "")
+            signer = URLSafeTimedSerializer(app.secret_key, salt="bank-import-preview")
+            # The signature binds the reviewed mapping to this upload, account, and session.
+            context = [digest, user_id, csrf_token(), separator, columns, date_format, expense_sign, category]
+
+            if action == "preview":
+                if category not in categories_for(user_id):
+                    raise ValueError("Choose one of your categories.")
+                duplicates = possible_duplicates(db, user_id, expenses)
+                duplicate_rows = set(duplicates)
+                return jsonify(preview=signer.dumps([context, duplicates]), skipped=len(rows) - len(expenses),
+                               expenses=[{"row": expense.row, "date": expense.date, "name": expense.name,
+                                          "amount": money(expense.cents), "duplicate": expense.row in duplicate_rows}
+                                         for expense in expenses])
+
+            try:
+                reviewed_context, reviewed_duplicates = signer.loads(form.get("preview", ""), max_age=1800)
+            except BadData as exc:
+                raise ValueError("Preview the CSV again before importing.") from exc
+            if reviewed_context != context:
+                raise ValueError("The file or mapping changed. Preview the CSV again before importing.")
+            selected = form.get("selected_rows", "").split(",")
+            if len(selected) > len(expenses) or any(not row.isascii() or not row.isdecimal() or len(row) > 7
+                                                   for row in selected):
+                raise ValueError("Choose at least one row from the preview.")
+            selected = {int(row) for row in selected}
+            to_import = [expense for expense in expenses if expense.row in selected]
+            if len(to_import) != len(selected):
+                raise ValueError("Choose rows from the current preview.")
+
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM import_batches WHERE user_id=? AND sha256=?",
+                          (user_id, digest)).fetchone():
+                raise ValueError(already_imported)
+            if category not in categories_for(user_id):
+                raise ValueError("That category changed. Choose a category and preview the CSV again.")
+            new_duplicates = set(possible_duplicates(db, user_id, expenses)) - set(reviewed_duplicates)
+            if new_duplicates & selected:
+                raise ValueError("New possible duplicates appeared. Review the preview again before importing.")
+
+            imported_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            db.executemany("""INSERT INTO expenses (user_id, name, category, amount_cents, expense_date, created_at)
+                VALUES (?,?,?,?,?,?)""",
+                [(user_id, expense.name, category, expense.cents, expense.date, imported_at) for expense in to_import])
+            db.execute("""INSERT INTO import_batches(user_id,sha256,imported_at,row_count) VALUES (?,?,?,?)""",
+                       (user_id, digest, imported_at, len(to_import)))
+            db.commit()
+            flash(f"Imported {len(to_import)} bank expenses.", "success")
+            return jsonify(redirect=url_for("index"))
+        except ValueError as exc:
+            db.rollback()
+            return jsonify(error=str(exc)), 400
 
     @app.route("/register", methods=["GET", "POST"])
     def register():

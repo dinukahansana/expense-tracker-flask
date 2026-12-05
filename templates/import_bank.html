@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Import bank CSV{% endblock %}
+{% block content %}
+<div class="page-header"><h1 class="page-title">Import bank CSV</h1></div>
+<div class="form-card manage-card">
+  <div id="bank-error" class="notice notice-error" role="alert" hidden></div>
+  <noscript><p>Enable JavaScript to review and import a bank statement.</p></noscript>
+  <form id="bank-import-form" method="post" enctype="multipart/form-data" action="{{ url_for('import_bank_csv') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-group">
+      <label for="bank-file">Bank statement</label>
+      <input id="bank-file" class="form-input" type="file" name="file" accept=".csv,text/csv,.tsv,text/tab-separated-values" aria-describedby="bank-file-help" required>
+      <small id="bank-file-help">UTF-8 with a header row, up to 1 MB and 2,000 rows. Use a statement in rupees.</small>
+    </div>
+    <div class="form-group">
+      <label for="bank-separator">Column separator</label>
+      <select id="bank-separator" class="form-input form-select" name="separator">
+        {% for separator in separators %}<option value="{{ separator }}">{{ separator|capitalize }}</option>{% endfor %}
+      </select>
+    </div>
+    <button class="btn btn-secondary" type="submit" value="inspect" formnovalidate>Read columns</button>
+
+    <fieldset id="bank-mapping" class="bank-import-stage" hidden disabled>
+      <legend>Match columns</legend>
+      {% for field, label in [('date_column', 'Date column'), ('description_column', 'Description column'), ('amount_column', 'Amount or debit column')] %}
+      <div class="form-group">
+        <label for="bank-{{ field }}">{{ label }}</label>
+        <select id="bank-{{ field }}" class="form-input form-select" name="{{ field }}" data-bank-column required></select>
+      </div>
+      {% endfor %}
+      <div class="form-group">
+        <label for="bank-date-format">Date format</label>
+        <select id="bank-date-format" class="form-input form-select" name="date_format">
+          {% for code, label in date_formats.items() %}<option value="{{ code }}">{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="bank-sign">How expenses are marked</label>
+        <select id="bank-sign" class="form-input form-select" name="expense_sign">
+          <option value="negative">Negative amounts in a signed amount column</option>
+          <option value="positive">Positive amounts in a debit column</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="bank-category">Category for these expenses</label>
+        <select id="bank-category" class="form-input form-select" name="category" required>
+          <option value="">Choose a category</option>
+          {% for category in categories %}<option value="{{ category }}">{{ category }}</option>{% endfor %}
+        </select>
+      </div>
+      <button class="btn btn-primary" type="submit" value="preview">Preview expenses</button>
+    </fieldset>
+
+    <fieldset id="bank-review" class="bank-import-stage" hidden disabled>
+      <legend>Review expenses</legend>
+      <p id="bank-summary"></p>
+      <p>Possible duplicates start unchecked. Importing finishes this statement, so review every row you want to save.</p>
+      <div class="table-container">
+        <table class="bank-import-table">
+          <thead><tr><th scope="col">Import</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Amount (Rs.)</th><th scope="col">Review</th></tr></thead>
+          <tbody id="bank-rows"></tbody>
+        </table>
+      </div>
+      <div class="form-actions"><button class="btn btn-primary" type="submit" value="commit" id="bank-commit">Import selected expenses</button></div>
+    </fieldset>
+    <p id="bank-status" role="status"></p>
+    <a class="btn btn-ghost" href="{{ url_for('import_csv') }}">Back to import options</a>
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/bank_import.js', v=static_version('js/bank_import.js')) }}"></script>
+{% endblock %}
