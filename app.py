@@ -252,10 +252,14 @@ def new_email_token(db, user_id, email):
     return token
 
 
+def revoke_reset_tokens(db, user_id, now):
+    db.execute("UPDATE account_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL", (now, user_id))
+
+
 def new_reset_token(db, user_id):
     now = int(time.time())
     token = secrets.token_urlsafe(32)
-    db.execute("UPDATE account_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL", (now, user_id))
+    revoke_reset_tokens(db, user_id, now)
     db.execute("""INSERT INTO account_tokens(token_hash,user_id,purpose,expires_at)
         VALUES (?,?,'password_reset',?)""",
         (hashlib.sha256(token.encode()).hexdigest(), user_id, now + 900))
@@ -996,8 +1000,15 @@ def create_app(test_config=None):
                 error = "New passwords do not match."
             else:
                 new_version = user["auth_version"] + 1
-                db.execute("UPDATE users SET password=?,auth_version=? WHERE id=?",
-                           (generate_password_hash(new), new_version, session["user_id"]))
+                updated = db.execute("""UPDATE users SET password=?,auth_version=?
+                    WHERE id=? AND auth_version=?""",
+                    (generate_password_hash(new), new_version, session["user_id"], user["auth_version"]))
+                if updated.rowcount != 1:
+                    db.rollback()
+                    session.clear()
+                    flash("Your credentials changed. Please sign in again.", "error")
+                    return redirect(url_for("login"))
+                revoke_reset_tokens(db, session["user_id"], now)
                 db.execute("DELETE FROM login_attempts WHERE key=?", (attempt_key,))
                 db.commit()
                 session["auth_version"] = new_version
@@ -1129,8 +1140,7 @@ def create_app(test_config=None):
                     return render_template("reset_password.html", invalid=True, token=token), 400
                 db.execute("UPDATE users SET password=?,auth_version=auth_version+1 WHERE id=?",
                            (generate_password_hash(new), row["user_id"]))
-                db.execute("UPDATE account_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
-                           (now, row["user_id"]))
+                revoke_reset_tokens(db, row["user_id"], now)
                 db.commit()
                 session.clear()
                 flash("Password reset. Please sign in.", "success")

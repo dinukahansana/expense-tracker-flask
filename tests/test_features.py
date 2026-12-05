@@ -13,7 +13,7 @@ from uuid import uuid4
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from account_admin import run as admin_run
-from app import APP_DIR, create_app
+from app import APP_DIR, create_app, new_reset_token
 from backup_db import backup_database
 from db import connect, migrate
 from recurring import generate_due
@@ -117,6 +117,21 @@ class FeatureTests(unittest.TestCase):
         with closing(connect(self.path)) as db:
             self.assertTrue(check_password_hash(db.execute("SELECT password FROM users WHERE id=1").fetchone()[0], PASSWORD))
 
+    def test_password_change_revokes_only_that_accounts_reset_links(self):
+        csrf = self.login()
+        with closing(connect(self.path)) as db:
+            alice = new_reset_token(db, 1)
+            bob = new_reset_token(db, 2)
+            db.commit()
+
+        form = {"csrf_token": csrf, "current_password": PASSWORD,
+                "new_password": "EvenStronger456", "confirm_password": "EvenStronger456"}
+        self.assertEqual(self.client.post("/settings", data=dict(form, current_password="wrong")).status_code, 400)
+        self.assertEqual(self.client.get(f"/reset-password/{alice}").status_code, 200)
+        self.assertEqual(self.client.post("/settings", data=form).status_code, 302)
+        self.assertEqual(self.client.get(f"/reset-password/{alice}").status_code, 400)
+        self.assertEqual(self.client.get(f"/reset-password/{bob}").status_code, 200)
+
     def test_admin_recovery_and_orphan_assignment(self):
         with closing(connect(self.path)) as db:
             db.execute("""INSERT INTO expenses(name,category,amount_cents,user_id,legacy_user_id,created_at)
@@ -208,6 +223,25 @@ class FeatureTests(unittest.TestCase):
         self.client.post("/logout", data={"csrf_token": csrf})
         csrf = self.login("bob")
         self.assertEqual(self.client.post("/recurring/1/toggle", data={"csrf_token": csrf}).status_code, 404)
+
+    def test_old_recurring_rule_catches_up_without_blocking_other_bills(self):
+        csrf = self.login()
+        today = date.today().replace(day=1)
+        old_month = today.replace(year=today.year - 10).strftime("%Y-%m")
+        form = {"csrf_token": csrf, "name": "Old bill", "category": "Food", "amount": "1.50",
+                "day_of_month": "1", "start_month": old_month}
+        self.assertEqual(self.client.post("/recurring", data=form).status_code, 302)
+        self.assertEqual(self.client.post("/recurring", data=dict(form, name="New bill",
+                         start_month=today.strftime("%Y-%m"))).status_code, 302)
+        generated = self.client.post("/recurring/generate", data={"csrf_token": csrf})
+        self.assertEqual(generated.json, {"created": 121})
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT expense_date FROM expenses WHERE name='New bill'").fetchone()[0],
+                             today.isoformat())
+            db.execute("DELETE FROM expenses WHERE id=(SELECT MIN(id) FROM expenses WHERE name='Old bill')")
+            db.commit()
+        self.assertEqual(self.client.post("/recurring/generate", data={"csrf_token": csrf}).json, {"created": 1})
+        self.assertEqual(self.client.post("/recurring/generate", data={"csrf_token": csrf}).json, {"created": 0})
 
     def test_csv_roundtrip_rejects_duplicate_and_invalid(self):
         csrf = self.login()
