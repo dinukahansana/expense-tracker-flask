@@ -1,0 +1,40 @@
+<details class="quick-add filter-card" id="quick-add"{% if quick_errors %} open{% endif %}>
+    <summary>Quick Add Expense</summary>
+    <form method="post" action="{{ url_for('index', _anchor='quick-add') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>
+            <span>Expense name</span>
+            <input name="name" class="form-input" maxlength="120" value="{{ quick_values.name }}" required>
+            {% if quick_errors.name %}<span class="field-error" role="alert">{{ quick_errors.name }}</span>{% endif %}
+        </label>
+        <label>
+            <span>Amount (Rs.)</span>
+            <input name="amount" class="form-input" type="number" min="0.01" step="0.01"
+                   inputmode="decimal" value="{{ quick_values.amount }}" required>
+            {% if quick_errors.amount %}<span class="field-error" role="alert">{{ quick_errors.amount }}</span>{% endif %}
+        </label>
+        <label>
+            <span>Category</span>
+            <select name="category" class="form-input form-select" required>
+                <option value="">Select a category</option>
+                {% if recent_categories %}
+                <optgroup label="Recently used">
+                    {% for name in recent_categories %}
+                    <option value="{{ name }}"{% if name == quick_values.category %} selected{% endif %}>{{ name }}</option>
+                    {% endfor %}
+                </optgroup>
+                {% endif %}
+                {% for name in categories if name not in recent_categories %}
+                <option value="{{ name }}"{% if name == quick_values.category %} selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+            {% if quick_errors.category %}<span class="field-error" role="alert">{{ quick_errors.category }}</span>{% endif %}
+        </label>
+        <label>
+            <span>Expense date</span>
+            <input name="expense_date" class="form-input" type="date" value="{{ quick_values.expense_date }}" required>
+            {% if quick_errors.expense_date %}<span class="field-error" role="alert">{{ quick_errors.expense_date }}</span>{% endif %}
+        </label>
+        <button class="btn btn-primary" type="submit">Save expense</button>
+    </form>
+</details>

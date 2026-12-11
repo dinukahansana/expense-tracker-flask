@@ -148,6 +148,10 @@
 .inline-form { display: flex; gap: .7rem; align-items: end; flex-wrap: wrap; margin-top: 1rem; }
 .secondary-form { border-top: 1px solid var(--border); margin-top: 1.5rem; padding-top: 1.5rem; }
 .manage-card { max-width: 820px; }
+.quick-add summary { cursor: pointer; font-weight: 700; padding: .35rem 0; }
+.quick-add form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin-top: .75rem; align-items: start; }
+.quick-add label { display: grid; gap: .3rem; min-width: 0; }
+.quick-add button { grid-column: 1 / -1; justify-self: start; }
 .bank-import-stage { min-width: 0; border: 0; padding: 1rem 0 0; margin: 1.25rem 0; }
 .bank-import-stage legend { font-weight: 700; }
 .bank-import-table { width: 100%; border-collapse: collapse; }

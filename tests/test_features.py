@@ -95,6 +95,31 @@ class FeatureTests(unittest.TestCase):
             db.commit()
         self.assertEqual(self.client.get(f"/reset-password/{raw_token}").status_code, 400)
 
+    def test_dashboard_quick_add_preserves_invalid_values_and_shows_recent_categories(self):
+        self.assertEqual(self.client.post("/").location, "/login")
+        csrf = self.login()
+        today = date.today().isoformat()
+        dashboard = self.client.get("/").get_data(as_text=True)
+        self.assertIn("Quick Add Expense", dashboard)
+        self.assertIn(f'value="{today}"', dashboard)
+        form = {"csrf_token": csrf, "name": "Quick bus fare", "category": "Travel",
+                "amount": "45.25", "expense_date": today}
+        self.assertEqual(self.client.post("/", data=dict(form, csrf_token="")).status_code, 400)
+        invalid = self.client.post("/", data=dict(form, amount="0"))
+        self.assertEqual(invalid.status_code, 400)
+        self.assertIn('id="quick-add" open', invalid.get_data(as_text=True))
+        self.assertIn('value="Quick bus fare"', invalid.get_data(as_text=True))
+        saved = self.client.post("/", data=form)
+        self.assertEqual(saved.location, "/")
+        dashboard = self.client.get("/").get_data(as_text=True)
+        self.assertRegex(dashboard, r'<optgroup label="Recently used">\s*<option value="Travel">')
+        with closing(connect(self.path)) as db:
+            entries = db.execute("SELECT user_id, name, category, amount_cents, expense_date FROM expenses").fetchall()
+        self.assertEqual(list(map(tuple, entries)), [(1, "Quick bus fare", "Travel", 4525, today)])
+        self.client.post("/logout", data={"csrf_token": csrf})
+        self.login("bob")
+        self.assertNotIn("Recently used", self.client.get("/").get_data(as_text=True))
+
     def test_new_pages_require_login_and_render(self):
         for path in ("/settings", "/categories/manage", "/recurring", "/import.csv"):
             self.assertEqual(self.client.get(path).status_code, 302)

@@ -152,6 +152,14 @@ def expense_form_data(user_id):
     return values, errors, cents
 
 
+def insert_expense(user_id, values, cents):
+    db = get_db()
+    db.execute("""INSERT INTO expenses (name, category, amount_cents, user_id, expense_date, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)""", (values["name"], values["category"], cents, user_id,
+        values["expense_date"], datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    db.commit()
+
+
 def filters_from_request(user_id):
     values = {key: request.args.get(key, "").strip() for key in
               ("search", "category", "month", "date_from", "date_to", "sort")}
@@ -353,12 +361,25 @@ def create_app(test_config=None):
             response.headers["Cache-Control"] = "no-store"
         return response
 
-    @app.route("/")
+    @app.route("/", methods=["GET", "POST"])
     @login_required
     def index():
         user_id = session["user_id"]
+        quick_values = {"expense_date": date.today().isoformat()}
+        quick_errors = {}
+        if request.method == "POST":
+            quick_values, quick_errors, cents = expense_form_data(user_id)
+            if not quick_errors:
+                insert_expense(user_id, quick_values, cents)
+                flash("Expense added.", "success")
+                return redirect(url_for("index"))
+
         values, where, params = filters_from_request(user_id)
         db = get_db()
+        categories = categories_for(user_id)
+        recent_categories = [row[0] for row in db.execute("""SELECT c.name
+            FROM categories c JOIN expenses e ON e.user_id=c.user_id AND e.category=c.name
+            WHERE c.user_id=? GROUP BY c.name ORDER BY MAX(e.id) DESC LIMIT 3""", (user_id,))]
         summary = db.execute(f"""SELECT COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS total,
             COALESCE(MAX(amount_cents),0) AS highest, COUNT(DISTINCT category) AS category_count
             FROM expenses WHERE {where}""", params).fetchone()
@@ -398,7 +419,8 @@ def create_app(test_config=None):
             period_parts.append(f"{values['date_from'] or 'Beginning'} to {values['date_to'] or 'Today'}")
         period = ", ".join(period_parts) or "All dates"
         return render_template("index.html", expenses=expenses, filters=values, period=period,
-            categories=categories_for(user_id), total=summary["total"],
+            categories=categories, recent_categories=recent_categories, quick_values=quick_values,
+            quick_errors=quick_errors, total=summary["total"],
             expense_count=summary["count"], category_count=summary["category_count"],
             highest_expense=summary["highest"],
             labels=[r["category"] for r in category_rows],
@@ -407,7 +429,7 @@ def create_app(test_config=None):
             trend_amounts=[r["cents"] / 100 for r in trend_rows],
             page=page, page_count=page_count, budget_month=budget_month,
             budget_amount=budget_row[0] if budget_row else None, budget_spent=budget_spent,
-            budget_tone=budget_tone, category_targets=category_targets)
+            budget_tone=budget_tone, category_targets=category_targets), 400 if quick_errors else 200
 
     @app.route("/add", methods=["GET", "POST"])
     @login_required
@@ -418,13 +440,7 @@ def create_app(test_config=None):
         if request.method == "POST":
             values, errors, cents = expense_form_data(user_id)
             if not errors:
-                db = get_db()
-                db.execute("""INSERT INTO expenses
-                    (name, category, amount_cents, user_id, expense_date, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?)""",
-                    (values["name"], values["category"], cents, user_id, values["expense_date"],
-                     datetime.now(timezone.utc).isoformat(timespec="seconds")))
-                db.commit()
+                insert_expense(user_id, values, cents)
                 flash("Expense added.", "success")
                 return redirect(url_for("index"))
         return render_template("add.html", values=values, errors=errors,
