@@ -24,7 +24,7 @@ from bank_csv import DATE_FORMATS, DELIMITERS, MAX_BYTES, map_expenses, possible
 from db import DEFAULT_CATEGORIES, SCHEMA_VERSION, connect
 from email_delivery import EmailDeliveryError, send_email
 from expense_amounts import parse_amount
-from recurring import generate_due
+from recurring import generate_due, upcoming_bills
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -706,8 +706,9 @@ def create_app(test_config=None):
     @login_required
     def recurring():
         user_id = session["user_id"]
+        today = date.today()
         values = {"name": "", "category": "", "amount": "", "day_of_month": "1",
-                  "start_month": date.today().strftime("%Y-%m"), "end_month": ""}
+                  "start_month": today.strftime("%Y-%m"), "end_month": ""}
         errors = []
         if request.method == "POST":
             values, errors, cents, day = recurring_values()
@@ -722,10 +723,13 @@ def create_app(test_config=None):
                 db.commit()
                 flash("Recurring bill saved. Generate due bills to add expenses through today.", "success")
                 return redirect(url_for("recurring"))
-        rows = get_db().execute("SELECT * FROM recurring_rules WHERE user_id=? ORDER BY id DESC",
-                                (user_id,)).fetchall()
+        db = get_db()
+        rows = db.execute("SELECT * FROM recurring_rules WHERE user_id=? ORDER BY id DESC", (user_id,)).fetchall()
+        upcoming_end, upcoming = upcoming_bills(db, user_id, today)
         return render_template("recurring.html", rules=rows, values=values, errors=errors,
-                               categories=categories_for(user_id)), 400 if errors else 200
+                               categories=categories_for(user_id), upcoming=upcoming,
+                               upcoming_start=today.isoformat(), upcoming_end=upcoming_end.isoformat(),
+                               upcoming_total=sum(bill["amount_cents"] for bill in upcoming)), 400 if errors else 200
 
     @app.post("/recurring/<int:rule_id>/edit")
     @login_required

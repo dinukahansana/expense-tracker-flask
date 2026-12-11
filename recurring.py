@@ -1,12 +1,39 @@
 """Materialize due recurring expenses once per rule and calendar month."""
 
 import calendar
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 
 def next_month(month):
     year, number = map(int, month.split("-"))
     return f"{year + (number == 12):04d}-{number % 12 + 1:02d}"
+
+
+def due_date(month, day):
+    year, number = map(int, month.split("-"))
+    return date(year, number, min(day, calendar.monthrange(year, number)[1]))
+
+
+def upcoming_bills(db, user_id, today):
+    """List unrecorded occurrences from today through the next 29 days."""
+    end = today + timedelta(days=29)
+    first_month, last_month = today.isoformat()[:7], end.isoformat()[:7]
+    bills = []
+    month = first_month
+    while True:
+        rules = db.execute("""SELECT id, name, category, amount_cents, day_of_month FROM recurring_rules
+            WHERE user_id=? AND active=1 AND start_month<=? AND generate_from_month<=?
+            AND (end_month IS NULL OR end_month>=?)
+            AND NOT EXISTS (SELECT 1 FROM recurring_occurrences
+                WHERE rule_id=recurring_rules.id AND occurrence_month=?)""", (user_id, month, month, month, month))
+        for rule in rules:
+            due = due_date(month, rule["day_of_month"])
+            if today <= due <= end:
+                bills.append(dict(rule, due=due.isoformat()))
+        if month == last_month:
+            break
+        month = next_month(month)
+    return end, sorted(bills, key=lambda bill: (bill["due"], bill["name"].casefold(), bill["id"]))
 
 
 def generate_due(db, user_id, today=None):
@@ -23,9 +50,7 @@ def generate_due(db, user_id, today=None):
                 WHERE rule_id=? AND occurrence_month BETWEEN ? AND ?""", (rule["id"], month, last_month))}
             remaining = 120  # Limit new writes per rule and continue on the next run.
             while month <= last_month and remaining:
-                year, number = map(int, month.split("-"))
-                day = min(rule["day_of_month"], calendar.monthrange(year, number)[1])
-                due = date(year, number, day)
+                due = due_date(month, rule["day_of_month"])
                 if due <= today and month not in recorded:
                     expense = db.execute("""INSERT INTO expenses
                         (name,category,amount_cents,user_id,expense_date,created_at)

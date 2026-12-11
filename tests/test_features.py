@@ -8,6 +8,7 @@ import sqlite3
 import time
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -249,6 +250,38 @@ class FeatureTests(unittest.TestCase):
         self.client.post("/logout", data={"csrf_token": csrf})
         csrf = self.login("bob")
         self.assertEqual(self.client.post("/recurring/1/toggle", data={"csrf_token": csrf}).status_code, 404)
+
+    def test_upcoming_bills_counts_only_unrecorded_occurrences_in_the_window(self):
+        self.login()
+        with closing(connect(self.path)) as db:
+            rules = [
+                (1, "Month-end bill", 10000, 31, "2026-01", "2026-01", None, 1),
+                (1, "Last day of window", 2525, 15, "2026-03", "2026-03", None, 1),
+                (1, "Outside window", 5000, 16, "2026-03", "2026-03", None, 1),
+                (1, "Paused bill", 5000, 20, "2026-01", "2026-01", None, 0),
+                (1, "Ended bill", 5000, 20, "2026-01", "2026-01", "2026-01", 1),
+                (1, "Paused until April", 5000, 20, "2026-01", "2026-04", None, 1),
+                (1, "Already generated", 5000, 14, "2026-02", "2026-02", "2026-02", 1),
+                (2, "Other user's bill", 5000, 20, "2026-01", "2026-01", None, 1),
+            ]
+            db.executemany("""INSERT INTO recurring_rules
+                (user_id,name,amount_cents,day_of_month,start_month,generate_from_month,end_month,active,category,created_at)
+                VALUES (?,?,?,?,?,?,?,?,'Food','2026-01-01')""", rules)
+            db.execute("""INSERT INTO recurring_occurrences (rule_id,occurrence_month,due_date)
+                VALUES (7,'2026-02','2026-02-14')""")
+            db.commit()
+        with patch("app.date") as clock:
+            clock.today.return_value = date(2026, 2, 14)
+            response = self.client.get("/recurring")
+        self.assertEqual(response.status_code, 200)
+        upcoming = response.get_data(as_text=True).split('id="upcoming-bills">', 1)[1].split("</section>", 1)[0]
+        self.assertIn("Scheduled total: Rs. 125.25", upcoming)
+        self.assertIn("2026-02-28</td><td>Month-end bill", upcoming)
+        self.assertIn("2026-03-15</td><td>Last day of window", upcoming)
+        for rule in rules[2:]:
+            self.assertNotIn(rule[1], upcoming)
+        with closing(connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM expenses").fetchone()[0], 0)
 
     def test_old_recurring_rule_catches_up_without_blocking_other_bills(self):
         csrf = self.login()
