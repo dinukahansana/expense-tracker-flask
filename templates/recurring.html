@@ -38,7 +38,14 @@
   </form>
 </div>
 <div class="form-card manage-card">
-  <div class="recurring-heading"><h2>Your recurring bills</h2><form method="post" action="{{ url_for('generate_recurring') }}" id="generate-recurring-form"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn btn-secondary">Generate due bills</button></form></div>
+  <div class="recurring-heading">
+    <h2>Your recurring bills</h2>
+    <form method="post" action="{{ url_for('generate_recurring') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="show_feedback" value="1">
+      <button type="submit" class="btn btn-secondary">Generate due bills</button>
+    </form>
+  </div>
   {% if not rules %}<p>No recurring bills yet.</p>{% endif %}
   {% for rule in rules %}
   <div class="recurring-item">
@@ -60,12 +67,3 @@
   {% endfor %}
 </div>
 {% endblock %}
-{% block scripts %}<script>
-document.getElementById('generate-recurring-form')?.addEventListener('submit', async function(event) {
-  event.preventDefault();
-  const response = await fetch(this.action, {method:'POST', body:new FormData(this), credentials:'same-origin'});
-  const result = await response.json();
-  if (response.ok) { alert(`${result.created} due expense(s) created.`); location.reload(); }
-  else { alert(result.error || 'Could not generate due bills.'); }
-});
-</script>{% endblock %}

@@ -224,6 +224,48 @@ class FeatureTests(unittest.TestCase):
         with closing(connect(self.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM category_budgets WHERE user_id=1").fetchone()[0], 0)
 
+    def test_budget_month_includes_expenses_entered_before_targets(self):
+        csrf = self.login()
+        expenses = [("November groceries", "Food", "1250", "2026-11-02"),
+                    ("December groceries", "Food", "3000", "2026-12-11"),
+                    ("December travel", "Travel", "5000", "2026-12-01")]
+        for name, category, amount, expense_date in expenses:
+            response = self.client.post("/add", data={"csrf_token": csrf, "name": name, "category": category,
+                                                     "amount": amount, "expense_date": expense_date})
+            self.assertEqual(response.status_code, 302)
+
+        for month, spent, food in [("2026-12", "8,000.00", "3,000.00"), ("2026-11", "1,250.00", "1,250.00")]:
+            target = {"csrf_token": csrf, "month": month}
+            self.client.post("/budget", data=dict(target, amount="50000"))
+            page = self.client.post("/budget/category", data=dict(target, category="Food", amount="5000"),
+                                    follow_redirects=True).get_data(as_text=True)
+            panel = page.split('id="budget-panel">', 1)[1]
+            self.assertIn(f'name="month" class="form-input" value="{month}"', panel)
+            self.assertIn(f"Spent: <strong>Rs. {spent}</strong> of Rs. 50,000.00", panel)
+            self.assertIn(f"Rs. {food} of Rs. 5,000.00", panel)
+
+    def test_generate_due_feedback_shows_next_unrecorded_date(self):
+        csrf = self.login()
+        with closing(connect(self.path)) as db:
+            db.executemany("""INSERT INTO recurring_rules
+                (user_id,name,category,amount_cents,day_of_month,start_month,generate_from_month,end_month,active,created_at)
+                VALUES (?,'Electricity','Food',200000,?,?,?,?,?,'2026-12-11')""",
+                [(1, 31, "2026-12", "2026-12", "2027-01", 1),
+                 (1, 12, "2026-12", "2026-12", None, 0),
+                 (2, 12, "2026-12", "2026-12", None, 1)])
+            db.commit()
+        with patch("app.date") as clock:
+            def generate_on(day):
+                clock.today.return_value = day
+                return self.client.post("/recurring/generate", data={"csrf_token": csrf, "show_feedback": "1"},
+                                        follow_redirects=True).get_data(as_text=True)
+
+            self.assertIn("No bills are due yet. Next due date: December 31, 2026.", generate_on(date(2026, 12, 11)))
+            self.assertIn("Created 1 expense for a due bill.", generate_on(date(2026, 12, 31)))
+            self.assertIn("No bills are due yet. Next due date: January 31, 2027.", generate_on(date(2026, 12, 31)))
+            self.assertIn("Created 1 expense for a due bill.", generate_on(date(2027, 1, 31)))
+            self.assertIn("No future bills are scheduled.", generate_on(date(2027, 2, 1)))
+
     def test_recurring_due_idempotent_month_end_and_owner(self):
         csrf = self.login()
         month = date.today().strftime("%Y-%m")

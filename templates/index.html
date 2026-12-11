@@ -238,10 +238,16 @@
     </div>
     {% endif %}
 
-    <div class="chart-card budget-card">
+    <div class="chart-card budget-card" id="budget-panel">
         <div class="chart-card-header"><i data-lucide="target"></i><h3 class="chart-card-title">Budget for {{ budget_month }}</h3></div>
         <div class="chart-card-body">
-            <p class="form-hint">Full-month spending, including expenses hidden by the dashboard filters.</p>
+            <form method="get" action="{{ url_for('index', _anchor='budget-panel') }}" class="inline-form budget-month-form">
+                <label class="filter-field">Budget month
+                    <input type="month" name="month" class="form-input" value="{{ budget_month }}" required>
+                </label>
+                <button type="submit" class="btn btn-secondary">View budget month</button>
+            </form>
+            <p class="form-hint">Totals count every expense dated in {{ budget_month }}, including those added before the target was set or hidden by filters.</p>
             <p>Spent: <strong>Rs. {{ money(budget_spent) }}</strong>{% if budget_amount %} of Rs. {{ money(budget_amount) }}{% else %} — no target set{% endif %}</p>
             {% if budget_amount %}<progress class="budget-progress budget-progress-{{ budget_tone }}" max="{{ budget_amount }}" value="{{ [budget_spent, budget_amount]|min }}" aria-label="Budget used for {{ budget_month }}"></progress>{% endif %}
             {% if budget_amount and budget_spent >= budget_amount %}<p class="budget-alert danger" role="status">Monthly target reached or exceeded by Rs. {{ money(budget_spent - budget_amount) }}.</p>

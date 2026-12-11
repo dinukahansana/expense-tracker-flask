@@ -14,6 +14,25 @@ def due_date(month, day):
     return date(year, number, min(day, calendar.monthrange(year, number)[1]))
 
 
+def next_due_date(db, user_id, today):
+    """Find the earliest future occurrence that has not already been recorded."""
+    current_month = today.isoformat()[:7]
+    earliest = None
+    rules = db.execute("SELECT * FROM recurring_rules WHERE user_id=? AND active=1", (user_id,))
+    for rule in rules:
+        month = max(current_month, rule["start_month"], rule["generate_from_month"])
+        end = rule["end_month"] or "9999-12"
+        recorded = {row[0] for row in db.execute("""SELECT occurrence_month FROM recurring_occurrences
+            WHERE rule_id=? AND occurrence_month BETWEEN ? AND ?""", (rule["id"], month, end))}
+        while month <= end:
+            due = due_date(month, rule["day_of_month"])
+            if due > today and month not in recorded:
+                earliest = min(earliest, due) if earliest is not None else due
+                break
+            month = next_month(month)
+    return earliest
+
+
 def upcoming_bills(db, user_id, today):
     """List unrecorded occurrences from today through the next 29 days."""
     end = today + timedelta(days=29)

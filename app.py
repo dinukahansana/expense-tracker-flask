@@ -24,8 +24,8 @@ from bank_csv import DATE_FORMATS, DELIMITERS, MAX_BYTES, map_expenses, possible
 from db import DEFAULT_CATEGORIES, SCHEMA_VERSION, connect
 from email_delivery import EmailDeliveryError, send_email
 from expense_amounts import parse_amount
-from monthly_review import monthly_review
-from recurring import generate_due, upcoming_bills
+from monthly_review import category_spending, monthly_review
+from recurring import generate_due, next_due_date, upcoming_bills
 
 
 APP_DIR = Path(__file__).resolve().parent
@@ -399,15 +399,13 @@ def create_app(test_config=None):
         expenses = db.execute(f"""SELECT * FROM expenses WHERE {where}
             ORDER BY {SORTS[values['sort']]} LIMIT ? OFFSET ?""",
             [*params, PAGE_SIZE, (page - 1) * PAGE_SIZE]).fetchall()
-        budget_month = values["month"] or date.today().strftime("%Y-%m")
+        budget_start = valid_month(values["month"]) if values["month"] else date.today().replace(day=1)
+        budget_month = budget_start.isoformat()[:7]
         budget_row = db.execute("SELECT amount_cents FROM budgets WHERE user_id=? AND month=?",
                                 (user_id, budget_month)).fetchone()
-        budget_spent = db.execute("""SELECT COALESCE(SUM(amount_cents),0) FROM expenses
-            WHERE user_id=? AND substr(expense_date,1,7)=?""", (user_id, budget_month)).fetchone()[0]
+        spending_by_category = category_spending(db, user_id, budget_start)
+        budget_spent = sum(spending_by_category.values())
         budget_tone = budget_tone_for(budget_spent, budget_row["amount_cents"]) if budget_row else None
-        spending_by_category = {row["category"]: row["cents"] for row in db.execute("""SELECT category,
-            SUM(amount_cents) AS cents FROM expenses WHERE user_id=? AND substr(expense_date,1,7)=?
-            GROUP BY category""", (user_id, budget_month))}
         category_targets = []
         for row in db.execute("""SELECT category,amount_cents FROM category_budgets
             WHERE user_id=? AND month=? ORDER BY category COLLATE NOCASE""", (user_id, budget_month)):
@@ -807,10 +805,29 @@ def create_app(test_config=None):
     @app.post("/recurring/generate")
     @login_required
     def generate_recurring():
+        db = get_db()
+        user_id = session["user_id"]
+        today = date.today()
+        show_feedback = request.form.get("show_feedback") == "1"
         try:
-            count = generate_due(get_db(), session["user_id"])
+            count = generate_due(db, user_id, today=today)
         except ValueError as exc:
+            if show_feedback:
+                flash(str(exc), "error")
+                return redirect(url_for("recurring"))
             return jsonify(error=str(exc)), 400
+        if show_feedback:
+            if count:
+                message = "Created 1 expense for a due bill." if count == 1 else f"Created {count} expenses for due bills."
+            else:
+                next_due = next_due_date(db, user_id, today)
+                message = "No bills are due yet."
+                if next_due is not None:
+                    message += f" Next due date: {next_due:%B} {next_due.day}, {next_due.year}."
+                else:
+                    message += " No future bills are scheduled."
+            flash(message, "success")
+            return redirect(url_for("recurring"))
         return jsonify(created=count)
 
     @app.get("/export.csv")
