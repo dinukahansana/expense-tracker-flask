@@ -21,6 +21,7 @@ from restore_db import restore_database
 
 
 PASSWORD = "StrongPassword123"
+BANK_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "bank"
 
 
 class FeatureTests(unittest.TestCase):
@@ -273,9 +274,7 @@ class FeatureTests(unittest.TestCase):
         self.assertIn("Amount or debit column", self.client.get(path).get_data(as_text=True))
         self.client.post("/add", data={"csrf_token": csrf, "name": "Coffee Shop", "category": "Food",
                                       "amount": "375.00", "expense_date": "2026-11-01"})
-        raw = (b'Posting date,Narrative,Balance,Transaction\n01/11/2026,COFFEE  SHOP,5000,-375\n'
-               b'02/11/2026,Grocery,3750,"(1,250.00)"\n02/11/2026,Grocery,2500,-1250\n'
-               b'03/11/2026,Salary,6500,4000\n')
+        raw = (BANK_FIXTURES / "signed-amount.csv").read_bytes()
         mapping = {"date_column": "0", "description_column": "1", "amount_column": "3",
                    "date_format": "%d/%m/%Y", "expense_sign": "negative", "category": "Food"}
 
@@ -313,8 +312,7 @@ class FeatureTests(unittest.TestCase):
 
     def test_bank_debit_column_and_duplicate_added_after_preview(self):
         csrf = self.login()
-        statement = (b'Date;Description;Debit;Credit\n2026-11-01;Bus fare;42.15;\n'
-                     b'2026-11-02;Refund;;10.00\n')
+        statement = (BANK_FIXTURES / "debit-column.csv").read_bytes()
 
         def post(action, raw=statement, **fields):
             data = {"csrf_token": csrf, "action": action, "file": (BytesIO(raw), "bank.csv"),
@@ -322,7 +320,7 @@ class FeatureTests(unittest.TestCase):
                     "date_format": "%Y-%m-%d", "expense_sign": "positive", "category": "Travel"}
             return self.client.post("/import/bank", data=dict(data, **fields))
 
-        invalid = post("preview", statement.replace(b"42.15", b"42.155"))
+        invalid = post("preview", (BANK_FIXTURES / "invalid-amount.csv").read_bytes())
         self.assertEqual(invalid.status_code, 400)
         self.assertIn("Row 2", invalid.json["error"])
         preview = post("preview").json
