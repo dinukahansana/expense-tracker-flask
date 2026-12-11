@@ -121,23 +121,29 @@ document.addEventListener("keydown", event => {
 });
 
 let selectedExpense = null;
-const expenseRows = document.querySelectorAll(".expense-row");
-function selectExpense(radio) {
-    for (const row of expenseRows) row.classList.toggle("selected", row.contains(radio));
-    selectedExpense = {id: radio.dataset.id, name: radio.dataset.name};
-    document.getElementById("selected-expense-info").textContent = `Selected: ${selectedExpense.name}`;
+const expenseCheckboxes = document.querySelectorAll(".expense-checkbox");
+const selectionInfo = document.getElementById("selected-expense-info");
+function selectExpense(checkbox) {
+    for (const candidate of expenseCheckboxes) {
+        candidate.checked = candidate === checkbox;
+        candidate.closest(".expense-row").classList.toggle("selected", candidate.checked);
+    }
+    selectedExpense = checkbox ? checkbox.dataset : null;
+    selectionInfo.textContent = selectedExpense
+        ? `Selected: ${selectedExpense.name}`
+        : "Select an expense to manage it";
 }
 
-for (const row of expenseRows) {
-    const radio = row.querySelector(".expense-radio");
-    radio.addEventListener("change", () => selectExpense(radio));
-    row.addEventListener("click", event => {
+for (const checkbox of expenseCheckboxes) {
+    checkbox.addEventListener("change", () => selectExpense(checkbox.checked ? checkbox : null));
+    checkbox.closest(".expense-row").addEventListener("click", event => {
         if (event.target.closest("input, a, button")) return;
-        radio.checked = true;
-        selectExpense(radio);
+        checkbox.click();
     });
-    if (radio.checked) selectExpense(radio);
 }
+
+const restoredCheckbox = document.querySelector(".expense-checkbox:checked");
+if (restoredCheckbox) selectExpense(restoredCheckbox);
 
 document.getElementById("action-edit")?.addEventListener("click", () => {
     if (selectedExpense) window.location.assign(`/edit/${selectedExpense.id}`);

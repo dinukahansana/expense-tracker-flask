@@ -133,9 +133,8 @@
                 <tr class="expense-row">
                     <td class="col-select">
                         <input
-                            type="radio"
-                            name="expense-select"
-                            class="expense-radio"
+                            type="checkbox"
+                            class="expense-checkbox"
                             data-id="{{ expense.id }}"
                             data-name="{{ expense.name }}"
                             aria-label="Select {{ expense.name }}">
@@ -163,7 +162,7 @@
     <!-- Action Bar -->
     <div class="action-bar">
         <div class="action-bar-left">
-            <span class="action-bar-info" id="selected-expense-info">
+            <span class="action-bar-info" id="selected-expense-info" aria-live="polite">
                 Select an expense to manage it
             </span>
         </div>
