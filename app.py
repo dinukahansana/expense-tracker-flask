@@ -24,6 +24,7 @@ from bank_csv import DATE_FORMATS, DELIMITERS, MAX_BYTES, map_expenses, possible
 from db import DEFAULT_CATEGORIES, SCHEMA_VERSION, connect
 from email_delivery import EmailDeliveryError, send_email
 from expense_amounts import parse_amount
+from monthly_review import monthly_review
 from recurring import generate_due, upcoming_bills
 
 
@@ -84,7 +85,7 @@ def valid_date(raw):
 def valid_month(raw):
     try:
         value = date.fromisoformat(raw + "-01")
-        if value.strftime("%Y-%m") != raw:
+        if value.isoformat()[:7] != raw:
             raise ValueError
         return value
     except (TypeError, ValueError) as exc:
@@ -431,6 +432,26 @@ def create_app(test_config=None):
             page=page, page_count=page_count, budget_month=budget_month,
             budget_amount=budget_row[0] if budget_row else None, budget_spent=budget_spent,
             budget_tone=budget_tone, category_targets=category_targets), 400 if quick_errors else 200
+
+    @app.get("/review")
+    @login_required
+    def review():
+        current_month = date.today().replace(day=1)
+        default = (current_month - timedelta(days=1)).replace(day=1)
+        field = request.args.get("month", "")
+        error = None
+        summary = None
+        try:
+            month = valid_month(field) if field else default
+            if month > current_month:
+                raise ValueError("Choose the current month or an earlier month.")
+        except ValueError as exc:
+            error = str(exc)
+        else:
+            summary = monthly_review(get_db(), session["user_id"], month)
+        return render_template("review.html", summary=summary, error=error,
+                               selected_month=summary["month"] if summary else default.isoformat()[:7],
+                               current_month=current_month.isoformat()[:7]), 400 if error else 200
 
     @app.route("/add", methods=["GET", "POST"])
     @login_required

@@ -16,6 +16,7 @@
     {% include '_quick_add.html' %}
     <div class="dashboard-links">
         <a class="btn btn-secondary" href="{{ url_for('recurring', _anchor='upcoming-bills') }}">Upcoming bills</a>
+        <a class="btn btn-secondary" href="{{ url_for('review', month=filters.month or None) }}">Monthly review</a>
     </div>
 
     <!-- Stats Cards -->

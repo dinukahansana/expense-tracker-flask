@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Monthly Review - Expense Tracker{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1 class="page-title">Monthly review</h1>
+</div>
+<form method="get" action="{{ url_for('review') }}" class="filter-card review-filter">
+    <label>Month
+        <input type="month" name="month" class="form-input" value="{{ selected_month }}" max="{{ current_month }}" required>
+    </label>
+    <button class="btn btn-primary" type="submit">View month</button>
+    <a class="btn btn-ghost" href="{{ url_for('index', month=selected_month) }}">View expenses</a>
+</form>
+{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+{% if summary %}
+{% if summary.month == current_month %}
+<p class="form-hint review-hint">This month is still in progress. The previous month shows its full total.</p>
+{% endif %}
+<div class="stats-grid">
+    <div class="stat-card">
+        <p class="stat-label">Spending · {{ summary.month }}</p>
+        <p class="stat-value">Rs. {{ money(summary.spent) }}</p>
+    </div>
+    {% if summary.previous_month %}
+    <div class="stat-card">
+        <p class="stat-label">Previous month · {{ summary.previous_month }}</p>
+        <p class="stat-value">Rs. {{ money(summary.previous_spent) }}</p>
+    </div>
+    <div class="stat-card">
+        <p class="stat-label">Change from previous month</p>
+        {% if summary.change %}
+            <p class="stat-value">Rs. {{ money(summary.change|abs) }} {{ 'more' if summary.change > 0 else 'less' }}</p>
+        {% else %}
+            <p class="stat-value">No change</p>
+        {% endif %}
+    </div>
+    {% endif %}
+    <div class="stat-card">
+        <p class="stat-label">Monthly budget</p>
+        {% if summary.target is none %}
+        <p>No monthly budget set.</p>
+        {% else %}
+        <p class="stat-value">Rs. {{ money(summary.target) }}</p>
+        {% set remaining = summary.target - summary.spent %}
+        {% if remaining > 0 %}<p>Rs. {{ money(remaining) }} remaining</p>
+        {% elif remaining < 0 %}<p>Rs. {{ money(remaining|abs) }} over budget</p>
+        {% else %}<p>Budget reached</p>{% endif %}
+        {% endif %}
+    </div>
+</div>
+<section aria-labelledby="review-categories">
+    <h2 id="review-categories">Category budgets and spending</h2>
+    {% if summary.categories %}
+    <div class="table-container">
+        <table class="data-table review-table">
+            <thead><tr><th scope="col">Category</th><th scope="col">Spent</th><th scope="col">Budget</th><th scope="col">Status</th></tr></thead>
+            <tbody>
+                {% for category in summary.categories %}
+                <tr>
+                    <th scope="row">{{ category.name }}</th>
+                    <td>Rs. {{ money(category.spent) }}</td>
+                    <td>{{ 'No target' if category.target is none else 'Rs. ' ~ money(category.target) }}</td>
+                    <td>
+                        {% if category.over %}<strong>Over by Rs. {{ money(category.over) }}</strong>
+                        {% elif category.target is none %}—
+                        {% elif category.spent == category.target %}At target
+                        {% else %}Within budget{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <p>No dated expenses or category targets for this month.</p>
+    {% endif %}
+</section>
+{% endif %}
+{% endblock %}

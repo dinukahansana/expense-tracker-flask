@@ -283,6 +283,39 @@ class FeatureTests(unittest.TestCase):
         with closing(connect(self.path)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM expenses").fetchone()[0], 0)
 
+    def test_monthly_review_compares_full_months_and_lists_category_overages(self):
+        self.assertEqual(self.client.get("/review").location, "/login")
+        self.login()
+        with closing(connect(self.path)) as db:
+            db.executemany("""INSERT INTO expenses (user_id,name,category,amount_cents,expense_date,created_at)
+                VALUES (?,?,?,?,?,'2026-02-01')""",
+                [(1, "Previous month", "Food", 10000, "2025-12-31"),
+                 (1, "Groceries", "Food", 15000, "2026-01-01"),
+                 (1, "Bus", "Travel", 4500, "2026-01-31"),
+                 (1, "Next month", "Food", 5000, "2026-02-01"),
+                 (1, "Undated", "Food", 9000, None),
+                 (2, "Other user", "Food", 99900, "2026-01-10")])
+            db.execute("INSERT INTO budgets VALUES (1,'2026-01',18000)")
+            db.executemany("INSERT INTO category_budgets VALUES (1,'2026-01',?,?)",
+                           [("Food", 12500), ("Travel", 4500), ("Shopping", 5000)])
+            db.commit()
+        with patch("app.date") as clock:
+            clock.today.return_value = date(2026, 2, 11)
+            clock.fromisoformat.side_effect = date.fromisoformat
+            page = self.client.get("/review?search=none&category=Travel").get_data(as_text=True)
+            self.assertIn('value="2026-01"', page)
+            self.assertIn("Previous month · 2025-12", page)
+            self.assertIn("Rs. 195.00", page)
+            self.assertIn("Rs. 95.00 more", page)
+            self.assertIn("Rs. 15.00 over budget", page)
+            self.assertIn("Over by Rs. 25.00", page)
+            self.assertIn("At target", page)
+            self.assertIn("Within budget", page)
+            self.assertIn("Shopping", page)
+            self.assertIn("Rs. 145.00 less", self.client.get("/review?month=2026-02").get_data(as_text=True))
+            self.assertEqual(self.client.get("/review?month=2026-03").status_code, 400)
+            self.assertEqual(self.client.get("/review?month=bad").status_code, 400)
+
     def test_old_recurring_rule_catches_up_without_blocking_other_bills(self):
         csrf = self.login()
         today = date.today().replace(day=1)
