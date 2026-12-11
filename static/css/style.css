@@ -157,6 +157,7 @@
 .bank-import-table { width: 100%; border-collapse: collapse; }
 .bank-import-table th, .bank-import-table td { padding: .6rem; text-align: left; border-bottom: 1px solid var(--border); }
 .bank-import-table td:nth-child(4) { white-space: nowrap; }
+.bank-row-category { min-width: 10rem; }
 .recurring-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: end; }
 .recurring-form label { display: grid; gap: 0.35rem; min-width: 0; }
 .recurring-form .btn { justify-self: start; }

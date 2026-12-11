@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from functools import wraps
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import secrets
@@ -943,13 +944,23 @@ def create_app(test_config=None):
             to_import = [expense for expense in expenses if expense.row in selected]
             if len(to_import) != len(selected):
                 raise ValueError("Choose rows from the current preview.")
+            try:
+                overrides = json.loads(form.get("category_overrides", "{}"))
+            except (ValueError, RecursionError) as exc:
+                raise ValueError("Choose categories from the current preview.") from exc
+            selected_ids = {str(row) for row in selected}
+            if not isinstance(overrides, dict) or any(
+                    row not in selected_ids or not isinstance(name, str)
+                    for row, name in overrides.items()):
+                raise ValueError("Choose categories for selected rows from the current preview.")
 
             db.execute("BEGIN IMMEDIATE")
             if db.execute("SELECT 1 FROM import_batches WHERE user_id=? AND sha256=?",
                           (user_id, digest)).fetchone():
                 raise ValueError(already_imported)
-            if category not in categories_for(user_id):
-                raise ValueError("That category changed. Choose a category and preview the CSV again.")
+            allowed_categories = set(categories_for(user_id))
+            if category not in allowed_categories or not set(overrides.values()) <= allowed_categories:
+                raise ValueError("A category is unavailable. Refresh the import page and choose one of your categories.")
             new_duplicates = set(possible_duplicates(db, user_id, expenses)) - set(reviewed_duplicates)
             if new_duplicates & selected:
                 raise ValueError("New possible duplicates appeared. Review the preview again before importing.")
@@ -957,7 +968,8 @@ def create_app(test_config=None):
             imported_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
             db.executemany("""INSERT INTO expenses (user_id, name, category, amount_cents, expense_date, created_at)
                 VALUES (?,?,?,?,?,?)""",
-                [(user_id, expense.name, category, expense.cents, expense.date, imported_at) for expense in to_import])
+                [(user_id, expense.name, overrides.get(str(expense.row), category), expense.cents,
+                  expense.date, imported_at) for expense in to_import])
             db.execute("""INSERT INTO import_batches(user_id,sha256,imported_at,row_count) VALUES (?,?,?,?)""",
                        (user_id, digest, imported_at, len(to_import)))
             db.commit()

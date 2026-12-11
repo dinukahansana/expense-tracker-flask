@@ -7,6 +7,7 @@ const errorNotice = document.getElementById("bank-error");
 const statusNotice = document.getElementById("bank-status");
 const rows = document.getElementById("bank-rows");
 const importButton = document.getElementById("bank-commit");
+const defaultCategory = document.getElementById("bank-category");
 let previewToken = "";
 
 function showStage(stage, show) {
@@ -53,6 +54,10 @@ function showColumns(headers) {
 
 function showPreview(data) {
     const fragment = document.createDocumentFragment();
+    const categoryOptions = document.createDocumentFragment();
+    for (const option of defaultCategory.options) {
+        if (option.value) categoryOptions.append(new Option(option.text, option.value));
+    }
     for (const expense of data.expenses) {
         const row = document.createElement("tr");
         const checkbox = document.createElement("input");
@@ -61,9 +66,15 @@ function showPreview(data) {
         checkbox.checked = !expense.duplicate;
         checkbox.setAttribute("aria-label", `Import row ${expense.row}, ${expense.name}`);
         row.insertCell().append(checkbox);
-        for (const text of [expense.date, expense.name, expense.amount, expense.duplicate ? "Possible duplicate" : ""]) {
+        for (const text of [expense.date, expense.name, expense.amount]) {
             row.insertCell().textContent = text;
         }
+        const category = document.createElement("select");
+        category.className = "form-input form-select bank-row-category";
+        category.setAttribute("aria-label", `Category for row ${expense.row}, ${expense.name}`);
+        category.append(new Option(`Default (${defaultCategory.value})`, ""), categoryOptions.cloneNode(true));
+        row.insertCell().append(category);
+        row.insertCell().textContent = expense.duplicate ? "Possible duplicate" : "";
         fragment.append(row);
     }
     rows.replaceChildren(fragment);
@@ -87,7 +98,14 @@ bankForm.addEventListener("submit", async event => {
     formData.set("action", action);
     if (action === "commit") {
         formData.set("preview", previewToken);
-        formData.set("selected_rows", checkedRows().join(","));
+        const checked = Array.from(rows.querySelectorAll("input:checked"));
+        const overrides = {};
+        for (const checkbox of checked) {
+            const chosen = checkbox.closest("tr").querySelector(".bank-row-category").value;
+            if (chosen) overrides[checkbox.value] = chosen;
+        }
+        formData.set("selected_rows", checked.map(checkbox => checkbox.value).join(","));
+        formData.set("category_overrides", JSON.stringify(overrides));
     }
     const enabledControls = Array.from(bankForm.querySelectorAll("input:enabled, select:enabled, button:enabled"));
     for (const control of enabledControls) control.disabled = true;

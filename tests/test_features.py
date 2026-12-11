@@ -296,7 +296,9 @@ class FeatureTests(unittest.TestCase):
         self.assertEqual(self.client.get(path).status_code, 302)
         csrf = self.login()
         self.assertIn('href="/import/bank"', self.client.get("/import.csv").get_data(as_text=True))
-        self.assertIn("Amount or debit column", self.client.get(path).get_data(as_text=True))
+        import_page = self.client.get(path).get_data(as_text=True)
+        self.assertIn("Amount or debit column", import_page)
+        self.assertIn("Default category", import_page)
         self.client.post("/add", data={"csrf_token": csrf, "name": "Coffee Shop", "category": "Food",
                                       "amount": "375.00", "expense_date": "2026-11-01"})
         raw = (BANK_FIXTURES / "signed-amount.csv").read_bytes()
@@ -328,12 +330,17 @@ class FeatureTests(unittest.TestCase):
         self.client.post("/logout", data={"csrf_token": csrf})
         csrf = self.login()
         token = post("preview").json["preview"]
-        self.assertEqual(post("commit", preview=token, selected_rows="3").json, {"redirect": "/"})
+        self.assertEqual(post("commit", preview=token, selected_rows="3",
+                              category_overrides='{"2":"Travel"}').status_code, 400)
+        self.assertEqual(post("commit", preview=token, selected_rows="3",
+                              category_overrides='{"3":"Other account category"}').status_code, 400)
+        self.assertEqual(post("commit", preview=token, selected_rows="3",
+                              category_overrides='{"3":"Travel"}').json, {"redirect": "/"})
         self.assertEqual(post("commit", preview=token, selected_rows="3").status_code, 400)
         with closing(connect(self.path)) as db:
             stored = db.execute("SELECT user_id,name,amount_cents,expense_date,category FROM expenses ORDER BY id").fetchall()
             self.assertEqual(list(map(tuple, stored)), [(1, "Coffee Shop", 37500, "2026-11-01", "Food"),
-                                                        (1, "Grocery", 125000, "2026-11-02", "Food")])
+                                                        (1, "Grocery", 125000, "2026-11-02", "Travel")])
 
     def test_bank_debit_column_and_duplicate_added_after_preview(self):
         csrf = self.login()
