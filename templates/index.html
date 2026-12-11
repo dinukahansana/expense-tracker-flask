@@ -1,22 +1,24 @@
 {% extends "base.html" %}
 
 {% block title %}Dashboard - Expense Tracker{% endblock %}
+{% block page_class %}dashboard-page{% endblock %}
 
 {% block content %}
 
-<div class="animate-in">
+<div class="dashboard">
 
     <!-- Page Header -->
-    <div class="page-header">
-        <h1 class="page-title">Dashboard</h1>
-        <p class="page-subtitle">Welcome back, {{ session['username'] }}. Here's an overview of your spending.</p>
-        <p class="period-label">Selected period: <strong>{{ period }}</strong></p>
+    <div class="page-header dashboard-header">
+        <div>
+            <h1 class="page-title">Dashboard</h1>
+            <p class="page-subtitle">Review your spending and keep your budget on track.</p>
+        </div>
+        <a class="btn btn-primary" href="{{ url_for('add') }}"><i data-lucide="plus" aria-hidden="true"></i>Add expense</a>
     </div>
-
-    {% include '_quick_add.html' %}
     <div class="dashboard-links">
-        <a class="btn btn-secondary" href="{{ url_for('recurring', _anchor='upcoming-bills') }}">Upcoming bills</a>
-        <a class="btn btn-secondary" href="{{ url_for('review', month=filters.month or None) }}">Monthly review</a>
+        <p class="period-label"><i data-lucide="calendar-days" aria-hidden="true"></i>Selected period: <strong>{{ period }}</strong></p>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('recurring', _anchor='upcoming-bills') }}">Upcoming bills</a>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('review', month=filters.month or None) }}">Monthly review</a>
     </div>
 
     <!-- Stats Cards -->
@@ -62,7 +64,12 @@
         </div>
     </div>
 
-    <!-- Filter Toolbar -->
+    {% include '_quick_add.html' %}
+
+    <div class="section-heading">
+        <h2>Transactions</h2>
+        <a class="btn btn-secondary btn-sm" href="{{ url_for('import_csv') }}"><i data-lucide="upload" aria-hidden="true"></i>Import CSV</a>
+    </div>
     <div class="filter-card">
         <form method="GET" action="/" class="filter-form">
             <div class="filter-row filter-row-primary">
@@ -100,7 +107,6 @@
                 </button>
                 <a href="/" class="btn btn-ghost">Clear</a>
                 <a href="{{ url_for('export_csv', **request.args.to_dict(flat=True)) }}" class="btn btn-secondary">Export CSV</a>
-                <a href="{{ url_for('import_csv') }}" class="btn btn-secondary">Import CSV</a>
             </div>
             </div>
         </form>
@@ -110,7 +116,7 @@
     {% if expenses %}
 
     <div class="table-container">
-        <table class="data-table">
+        <table class="data-table transactions-table" aria-label="Expense transactions">
             <thead>
                 <tr>
                     <th class="col-select">
@@ -162,12 +168,12 @@
             </span>
         </div>
         <div class="action-dropdown">
-            <button class="btn btn-secondary" id="action-dropdown-btn" type="button">
+            <button class="btn btn-secondary" id="action-dropdown-btn" type="button" aria-controls="action-dropdown-menu" aria-expanded="false">
                 <i data-lucide="settings" style="width:16px;height:16px"></i>
                 Choose Action
                 <i data-lucide="chevron-down" style="width:14px;height:14px"></i>
             </button>
-            <div class="action-dropdown-menu" id="action-dropdown-menu">
+            <div class="action-dropdown-menu" id="action-dropdown-menu" hidden>
                 <button class="action-dropdown-item" id="action-edit" type="button">
                     <i data-lucide="edit-3" style="width:16px;height:16px"></i>
                     Edit Expense
@@ -205,6 +211,7 @@
 
     <!-- Charts Section -->
     {% if expense_count %}
+    <div class="section-heading"><h2>Spending analysis</h2></div>
     <div class="charts-grid">
         <div class="chart-card">
             <div class="chart-card-header">
@@ -212,7 +219,7 @@
                 <h3 class="chart-card-title">Spending by Category</h3>
             </div>
             <div class="chart-card-body">
-                <canvas id="pieChart"></canvas>
+                <div class="chart-plot"><canvas id="pieChart" role="img" aria-label="Expense share by category"></canvas></div>
             </div>
         </div>
 
@@ -222,7 +229,7 @@
                 <h3 class="chart-card-title">Category Spending</h3>
             </div>
             <div class="chart-card-body">
-                <canvas id="barChart"></canvas>
+                <div class="chart-plot"><canvas id="barChart" role="img" aria-label="Spending totals by category"></canvas></div>
             </div>
         </div>
 
@@ -232,7 +239,7 @@
                 <h3 class="chart-card-title">Monthly Spending Trend</h3>
             </div>
             <div class="chart-card-body">
-                <canvas id="trendChart"></canvas>
+                <div class="chart-plot chart-plot-trend"><canvas id="trendChart" role="img" aria-label="Spending trend by month"></canvas></div>
             </div>
         </div>
     </div>
@@ -250,7 +257,8 @@
             <p class="form-hint">Totals count every expense dated in {{ budget_month }}, including those added before the target was set or hidden by filters.</p>
             <p>Spent: <strong>Rs. {{ money(budget_spent) }}</strong>{% if budget_amount %} of Rs. {{ money(budget_amount) }}{% else %} — no target set{% endif %}</p>
             {% if budget_amount %}<progress class="budget-progress budget-progress-{{ budget_tone }}" max="{{ budget_amount }}" value="{{ [budget_spent, budget_amount]|min }}" aria-label="Budget used for {{ budget_month }}"></progress>{% endif %}
-            {% if budget_amount and budget_spent >= budget_amount %}<p class="budget-alert danger" role="status">Monthly target reached or exceeded by Rs. {{ money(budget_spent - budget_amount) }}.</p>
+            {% if budget_amount and budget_spent > budget_amount %}<p class="budget-alert danger" role="status">Monthly spending is Rs. {{ money(budget_spent - budget_amount) }} over budget.</p>
+            {% elif budget_amount and budget_spent == budget_amount %}<p class="budget-alert warning" role="status">You’ve reached your monthly budget.</p>
             {% elif budget_amount and budget_spent * 100 >= budget_amount * 80 %}<p class="budget-alert warning" role="status">You are close to your monthly target.</p>{% endif %}
             <form method="POST" action="{{ url_for('budget', **request.args.to_dict(flat=True)) }}" class="inline-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -265,7 +273,8 @@
                 <div class="category-budget-item">
                     <div class="category-budget-heading"><strong>{{ target.category }}</strong><span>Rs. {{ money(target.spent) }} of Rs. {{ money(target.amount) }}</span></div>
                     <progress class="budget-progress budget-progress-{{ target.tone }}" max="{{ target.amount }}" value="{{ [target.spent, target.amount]|min }}" aria-label="{{ target.category }} budget used"></progress>
-                    {% if target.spent >= target.amount %}<p class="budget-alert danger" role="status">{{ target.category }} target reached or exceeded.</p>
+                    {% if target.spent > target.amount %}<p class="budget-alert danger" role="status">{{ target.category }} is Rs. {{ money(target.spent - target.amount) }} over budget.</p>
+                    {% elif target.spent == target.amount %}<p class="budget-alert warning" role="status">You’ve reached your {{ target.category }} target.</p>
                     {% elif target.spent * 100 >= target.amount * 80 %}<p class="budget-alert warning" role="status">{{ target.category }} target is nearly used.</p>{% endif %}
                     <form method="POST" action="{{ url_for('reset_category_budget', **request.args.to_dict(flat=True)) }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -295,26 +304,9 @@
 
 </div>
 
-<!-- Delete Confirmation Modal -->
-<div class="modal-overlay" id="delete-modal">
-    <div class="modal">
-        <div class="modal-icon">
-            <i data-lucide="alert-triangle" style="width:24px;height:24px"></i>
-        </div>
-        <h3 class="modal-title">Delete Expense?</h3>
-        <p class="modal-text">
-            Are you sure you want to delete <span id="delete-expense-name">this expense</span>?
-            This action cannot be undone.
-        </p>
-        <div class="modal-actions">
-            <button class="btn btn-secondary" id="delete-cancel-btn" type="button">Cancel</button>
-            <button class="btn btn-danger" id="delete-confirm-btn" type="button">
-                <i data-lucide="trash-2" style="width:16px;height:16px"></i>
-                Delete Expense
-            </button>
-        </div>
-    </div>
-</div>
+<form id="delete-expense-form" method="post" action="{{ url_for('delete', id=0) }}" hidden>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+</form>
 
 {% endblock %}
 
@@ -330,126 +322,10 @@ fetch("{{ url_for('generate_recurring') }}", {
   .then(result => { if (result?.created) location.reload(); });
 </script>
 {% if expense_count %}
-<script>
-// Detect current theme
-const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-const fontFamily = 'Outfit';
-Chart.defaults.font.family = fontFamily;
-
-// Theme-aware colors
-const gridColor = isDark ? '#334155' : '#E2E8F0';
-const tickColor = isDark ? '#94A3B8' : '#64748B';
-const legendColor = isDark ? '#CBD5E1' : '#64748B';
-const barBg = isDark ? '#818CF8' : '#4F46E5';
-
-const chartColors = [
-    '#4F46E5', '#6366F1', '#8B5CF6', '#A78BFA',
-    '#10B981', '#F59E0B', '#EF4444', '#0EA5E9',
-    '#EC4899', '#14B8A6'
-];
-
-const categories = {{ labels | tojson | safe }};
-const amounts = {{ amounts | tojson | safe }};
-const trendLabels = {{ trend_labels | tojson | safe }};
-const trendAmounts = {{ trend_amounts | tojson | safe }};
-
-// PIE CHART
-new Chart(document.getElementById('pieChart'), {
-    type: 'pie',
-    data: {
-        labels: categories,
-        datasets: [{
-            data: amounts,
-            backgroundColor: chartColors.slice(0, categories.length),
-            borderWidth: isDark ? 1 : 0,
-            borderColor: isDark ? '#1E293B' : undefined,
-            hoverOffset: 6
-        }]
-    },
-    options: {
-        responsive: true,
-        maintainAspectRatio: true,
-        plugins: {
-            legend: {
-                position: 'bottom',
-                labels: {
-                    padding: 16,
-                    usePointStyle: true,
-                    pointStyleWidth: 8,
-                    color: legendColor,
-                    font: { family: fontFamily, size: 12 }
-                }
-            }
-        }
-    }
-});
-
-// BAR CHART
-new Chart(document.getElementById('barChart'), {
-    type: 'bar',
-    data: {
-        labels: categories,
-        datasets: [{
-            label: 'Amount Spent',
-            data: amounts,
-            backgroundColor: barBg,
-            borderRadius: 6,
-            borderSkipped: false,
-            maxBarThickness: 48
-        }]
-    },
-    options: {
-        responsive: true,
-        maintainAspectRatio: true,
-        plugins: {
-            legend: { display: false }
-        },
-        scales: {
-            y: {
-                beginAtZero: true,
-                grid: { color: gridColor },
-                ticks: {
-                    font: { family: fontFamily, size: 11 },
-                    color: tickColor
-                }
-            },
-            x: {
-                grid: { display: false },
-                ticks: {
-                    font: { family: fontFamily, size: 11 },
-                    color: tickColor
-                }
-            }
-        }
-    }
-});
-
-// MONTHLY TREND
-new Chart(document.getElementById('trendChart'), {
-    type: 'line',
-    data: {
-        labels: trendLabels,
-        datasets: [{
-            label: 'Amount Spent',
-            data: trendAmounts,
-            borderColor: barBg,
-            backgroundColor: barBg,
-            borderWidth: 2,
-            pointRadius: 5,
-            pointHoverRadius: 7,
-            tension: 0.25
-        }]
-    },
-    options: {
-        responsive: true,
-        maintainAspectRatio: true,
-        plugins: { legend: { display: false } },
-        scales: {
-            y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor } },
-            x: { grid: { display: false }, ticks: { color: tickColor } }
-        }
-    }
-});
-</script>
+<script type="application/json" id="dashboard-chart-data">{{ {
+    'categories': labels, 'amounts': amounts, 'months': trend_labels, 'trend': trend_amounts
+}|tojson }}</script>
+<script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.min.js"></script>
+<script defer src="{{ url_for('static', filename='js/charts.js', v=static_version('js/charts.js')) }}"></script>
 {% endif %}
 {% endblock %}

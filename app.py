@@ -18,6 +18,7 @@ from flask import (Flask, abort, flash, g, redirect, render_template, request,
                    Response, jsonify, session, url_for)
 from email_validator import EmailNotValidError, validate_email
 from itsdangerous import BadData, URLSafeTimedSerializer
+from werkzeug.exceptions import HTTPException, SecurityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from bank_csv import DATE_FORMATS, DELIMITERS, MAX_BYTES, map_expenses, possible_duplicates, read_statement
@@ -431,6 +432,24 @@ def create_app(test_config=None):
             budget_amount=budget_row[0] if budget_row else None, budget_spent=budget_spent,
             budget_tone=budget_tone, category_targets=category_targets), 400 if quick_errors else 200
 
+    @app.errorhandler(HTTPException)
+    def request_error(error):
+        response = error.get_response()
+        if (isinstance(error, SecurityError) or request.path.startswith("/static/")
+                or (request.endpoint == "import_bank_csv" and request.method == "POST")):
+            return response
+        title, detail = {
+            400: ("Check your request", error.description),
+            403: ("Access unavailable", error.description),
+            404: ("Page not found", "The page may have moved, or it may be unavailable to your account."),
+            405: ("Action unavailable", "Open the page and try the action again."),
+            413: ("File too large", "Choose a smaller file and try again."),
+            429: ("Try again later", error.description),
+            500: ("Something went wrong", "The page could not load. Please try again shortly."),
+        }.get(error.code, (error.name, error.description))
+        response.set_data(render_template("error.html", title=title, detail=detail))
+        return response
+
     @app.get("/review")
     @login_required
     def review():
@@ -826,7 +845,7 @@ def create_app(test_config=None):
                     message += f" Next due date: {next_due:%B} {next_due.day}, {next_due.year}."
                 else:
                     message += " No future bills are scheduled."
-            flash(message, "success")
+            flash(message, "success" if count else "info")
             return redirect(url_for("recurring"))
         return jsonify(created=count)
 
@@ -1015,7 +1034,8 @@ def create_app(test_config=None):
             db.execute("""INSERT INTO import_batches(user_id,sha256,imported_at,row_count) VALUES (?,?,?,?)""",
                        (user_id, digest, imported_at, len(to_import)))
             db.commit()
-            flash(f"Imported {len(to_import)} bank expenses.", "success")
+            count = len(to_import)
+            flash(f"Imported {count} bank {'expense' if count == 1 else 'expenses'}.", "success")
             return jsonify(redirect=url_for("index"))
         except ValueError as exc:
             db.rollback()

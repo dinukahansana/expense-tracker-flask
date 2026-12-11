@@ -1,0 +1,15 @@
+{% macro notice(message, kind='info', dismissible=false) %}
+<div class="notice notice-{{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">
+    <span class="notice-mark" aria-hidden="true">{{ {'success':'✓', 'error':'!', 'warning':'!', 'info':'i'}.get(kind, 'i') }}</span>
+    <p>{{ message }}</p>
+    {% if dismissible %}<button type="button" class="icon-button notice-dismiss" aria-label="Dismiss message" data-dismiss-notice>×</button>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro theme_button() %}
+<button class="icon-button theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false" title="Toggle color theme">
+    <i data-lucide="moon" class="icon-moon" aria-hidden="true"></i>
+    <i data-lucide="sun" class="icon-sun" aria-hidden="true"></i>
+    <span class="icon-fallback" aria-hidden="true">◐</span>
+</button>
+{% endmacro %}

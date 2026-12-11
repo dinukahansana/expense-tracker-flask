@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_components.html' import notice %}
 {% block title %}Recurring bills{% endblock %}
 {% block content %}
 <div class="page-header"><h1 class="page-title">Recurring bills</h1><p class="page-subtitle">Create one expense when each bill becomes due. Days 29–31 use the last day in shorter months.</p></div>
@@ -25,7 +26,7 @@
 </section>
 <div class="form-card manage-card">
   <h2>Add a recurring bill</h2>
-  {% for error in errors %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endfor %}
+  {% for error in errors %}{{ notice(error, 'error') }}{% endfor %}
   <form method="post" action="{{ url_for('recurring') }}" class="recurring-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label>Name <input class="form-input" name="name" maxlength="120" required value="{{ values.name }}"></label>
@@ -61,7 +62,12 @@
     </form>
     <div class="recurring-actions"><span>{{ 'Active' if rule.active else 'Paused' }}</span>
       <form method="post" action="{{ url_for('toggle_recurring', rule_id=rule.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-secondary" type="submit">{{ 'Pause' if rule.active else 'Resume' }}</button></form>
-      <form method="post" action="{{ url_for('delete_recurring', rule_id=rule.id) }}" onsubmit="return confirm('Remove this recurring rule? Existing expenses will remain.')"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-ghost" type="submit">Remove</button></form>
+      <form method="post" action="{{ url_for('delete_recurring', rule_id=rule.id) }}"
+            data-confirm-title="Remove recurring bill?" data-confirm-message="“{{ rule.name }}” will stop creating expenses. Expenses already recorded will remain."
+            data-confirm-label="Remove bill">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="btn btn-ghost text-danger" type="submit">Remove</button>
+      </form>
     </div>
   </div>
   {% endfor %}

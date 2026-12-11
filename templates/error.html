@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} - Expense Tracker{% endblock %}
+{% block content %}
+<div class="form-page">
+    <section class="form-card error-card">
+        <span class="confirm-icon" aria-hidden="true">!</span>
+        <h1 class="form-card-title">{{ title }}</h1>
+        <p class="form-card-subtitle">{{ detail }}</p>
+        <a class="btn btn-primary" href="{{ url_for('index' if session.get('user_id') else 'login') }}">
+            {{ 'Back to dashboard' if session.get('user_id') else 'Back to sign in' }}
+        </a>
+    </section>
+</div>
+{% endblock %}

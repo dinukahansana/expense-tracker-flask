@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_components.html' import notice %}
 {% block title %}Verify Email - Expense Tracker{% endblock %}
 {% block page_class %}auth-page{% endblock %}
 {% block content %}
@@ -6,7 +7,7 @@
     <div class="auth-brand">{% include '_brand.html' %}</div>
     <h1 class="auth-title">Verify your email</h1>
     {% if invalid %}
-    <p class="auth-subtitle">This verification link is invalid, expired, or already used.</p>
+    {{ notice("This verification link is invalid, expired, or already used.", 'error') }}
     {% if email_enabled %}<div class="auth-footer"><a href="{{ url_for('resend_verification') }}">Request a new link</a></div>{% endif %}
     {% else %}
     <p class="auth-subtitle">Confirm this address to use account recovery.</p>

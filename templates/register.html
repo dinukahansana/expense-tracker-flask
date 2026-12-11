@@ -8,17 +8,11 @@
 
 <div class="auth-card animate-in">
 
-    <button class="theme-toggle theme-toggle-auth" aria-label="Toggle theme">
-        <i data-lucide="moon" class="icon-moon"></i>
-        <i data-lucide="sun" class="icon-sun"></i>
-    </button>
-
     <div class="auth-brand">
         {% include '_brand.html' %}
     </div>
 
-    <h1 class="auth-title">Create Account</h1>
-    <p class="auth-subtitle">Start tracking your expenses today</p>
+    <h1 class="auth-title">Create an account</h1>
 
     <form method="POST">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

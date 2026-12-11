@@ -4,6 +4,7 @@ const bankForm = document.getElementById("bank-import-form");
 const mapping = document.getElementById("bank-mapping");
 const review = document.getElementById("bank-review");
 const errorNotice = document.getElementById("bank-error");
+const errorMessage = errorNotice.querySelector("p");
 const statusNotice = document.getElementById("bank-status");
 const rows = document.getElementById("bank-rows");
 const importButton = document.getElementById("bank-commit");
@@ -78,8 +79,9 @@ function showPreview(data) {
         fragment.append(row);
     }
     rows.replaceChildren(fragment);
-    document.getElementById("bank-summary").textContent = `${data.expenses.length} expenses found. ` +
-        `${data.skipped} rows skipped because the amount was blank, zero, or had the opposite sign.`;
+    const found = data.expenses.length;
+    document.getElementById("bank-summary").textContent =
+        `${found} ${found === 1 ? "expense" : "expenses"} found. ${data.skipped} ${data.skipped === 1 ? "row" : "rows"} skipped.`;
     previewToken = data.preview;
     showStage(review, true);
     updateSelection();
@@ -125,7 +127,7 @@ bankForm.addEventListener("submit", async event => {
         result = await response.json();
         if (!response.ok) throw new Error(result.error || "Could not import this statement.");
     } catch (error) {
-        errorNotice.textContent = error.message;
+        errorMessage.textContent = error instanceof TypeError ? "Could not connect. Check your connection and try again." : error.message;
         errorNotice.hidden = false;
         errorNotice.scrollIntoView({block: "nearest"});
         return;

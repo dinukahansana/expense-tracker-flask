@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_components.html' import notice %}
 {% block title %}Monthly Review - Expense Tracker{% endblock %}
 {% block content %}
 <div class="page-header">
@@ -11,7 +12,7 @@
     <button class="btn btn-primary" type="submit">View month</button>
     <a class="btn btn-ghost" href="{{ url_for('index', month=selected_month) }}">View expenses</a>
 </form>
-{% if error %}<div class="notice notice-error" role="alert">{{ error }}</div>{% endif %}
+{% if error %}<div class="notice-stack">{{ notice(error, 'error') }}</div>{% endif %}
 {% if summary %}
 {% if summary.month == current_month %}
 <p class="form-hint review-hint">This month is still in progress. The previous month shows its full total.</p>

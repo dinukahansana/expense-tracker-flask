@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from '_components.html' import notice %}
 
 {% block title %}Login - Expense Tracker{% endblock %}
 
@@ -8,21 +9,15 @@
 
 <div class="auth-card animate-in">
 
-    <button class="theme-toggle theme-toggle-auth" aria-label="Toggle theme">
-        <i data-lucide="moon" class="icon-moon"></i>
-        <i data-lucide="sun" class="icon-sun"></i>
-    </button>
-
     <div class="auth-brand">
         {% include '_brand.html' %}
     </div>
 
-    <h1 class="auth-title">Welcome Back</h1>
-    <p class="auth-subtitle">Sign in to continue managing your finances</p>
+    <h1 class="auth-title">Sign in</h1>
 
     <form method="POST">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if error %}<p class="field-error" role="alert">{{ error }}</p>{% endif %}
+        {% if error %}{{ notice(error, 'error') }}{% endif %}
 
         <div class="form-group">
             <label class="form-label" for="login-username">Username</label>
